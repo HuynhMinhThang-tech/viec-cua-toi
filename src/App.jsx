@@ -60,8 +60,10 @@ import { supabase } from "./supabaseClient";
 
 /* ---------- design tokens ---------- */
 // Bảng màu & phông chữ dùng chung với app "Nhật Ký Giao Dịch" để các app trông như một bộ sản phẩm
-// (nền kem ấm, chữ nâu đen, viền mảnh, màu nhấn cam đất).
-const C = {
+// (nền kem ấm, chữ nâu đen, viền mảnh, màu nhấn cam đất) — có cả giao diện Sáng và Tối.
+// Mỗi màu là một BIẾN CSS (--c-...): đổi giao diện = đổi class "dark" trên <html>, mọi nơi dùng C.* tự đổi theo
+// mà không cần render lại. Giá trị thật của từng giao diện nằm ở THEME_LIGHT / THEME_DARK bên dưới.
+const THEME_LIGHT = {
   paper: "#FAF9F5", // nền trang (bg-canvas)
   card: "#FFFFFF", // nền thẻ (bg-surface)
   subtle: "#F3F1EC", // nền nhạt: hover, rãnh thanh, nhóm nút chuyển (bg-subtle)
@@ -69,8 +71,7 @@ const C = {
   inkSoft: "#6B6963", // chữ phụ
   inkFaint: "#9C9990", // chữ mờ / gợi ý / vô hiệu
   line: "#E7E5E0", // viền mảnh (border-hairline)
-  accent: "#C96442", // màu nhấn cam đất: nút chính, mục đang chọn
-  accentHover: "#B55535",
+  accent: "#C96442", // màu nhấn cam đất: chữ/icon/viền màu nhấn
   accentSoft: "#F8ECE7",
   amber: "#B45309",
   amberSoft: "#FBEFDD",
@@ -78,7 +79,65 @@ const C = {
   doneSoft: "#E8F2EC",
   danger: "#B91C1C", // đỏ "lỗ": xoá / cảnh báo / quá hạn
   dangerSoft: "#F8E8E8",
+  glass: "rgba(255,255,255,0.6)", // nền mờ của khung nét đứt
+  glassBar: "rgba(250,249,245,0.95)", // nền mờ của thanh tiêu đề / thanh tab dưới
+  fuseStart: "rgba(28,27,24,0.3)", // đầu thanh đếm giờ
+  todayWash: "rgba(201,100,66,0.06)", // nền cột "hôm nay" trong lịch
+  // Màu ĐẶC dùng làm nền có chữ trắng (nút, viên trạng thái): giữ nguyên ở cả hai giao diện để chữ trắng luôn đọc được
+  fillAccent: "#C96442",
+  fillAccentHover: "#B55535",
+  fillTodo: "#6B6963",
+  fillDone: "#15803D",
+  fillDanger: "#B91C1C",
 };
+const THEME_DARK = {
+  ...THEME_LIGHT,
+  paper: "#181715",
+  card: "#22211E",
+  subtle: "#2A2925",
+  ink: "#F2EFE9",
+  inkSoft: "#A6A39B",
+  inkFaint: "#7A776F",
+  line: "#32302B",
+  accent: "#D97757",
+  accentSoft: "rgba(217,119,87,0.15)",
+  amber: "#FBBF24",
+  amberSoft: "rgba(251,191,36,0.14)",
+  done: "#34E3A0", // sáng, bão hoà để nổi trên nền tối (như app Nhật Ký Giao Dịch)
+  doneSoft: "rgba(52,227,160,0.16)",
+  danger: "#FF7A85",
+  dangerSoft: "rgba(255,122,133,0.16)",
+  glass: "rgba(255,255,255,0.04)",
+  glassBar: "rgba(24,23,21,0.95)",
+  fuseStart: "rgba(242,239,233,0.3)",
+  todayWash: "rgba(217,119,87,0.08)",
+};
+// Màu danh mục lịch: bản sáng giữ đúng mã cũ, bản tối là tông nhạt hơn để đọc được trên nền tối.
+const CAT_LIGHT = { purple: "#6B5B95", blue: "#3D7EA6", slate: "#5D6D7E", magenta: "#A65DA6", green: "#4C7A57", copper: "#B4652A", amber: "#B45309" };
+const CAT_DARK = { purple: "#B3A5DA", blue: "#7DB4DB", slate: "#9FAEBF", magenta: "#D690D6", green: "#84C096", copper: "#E3A074", amber: "#FBBF24" };
+
+const toVarName = (key) => `--c-${key.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}`;
+const C = Object.fromEntries(Object.keys(THEME_LIGHT).map((k) => [k, `var(${toVarName(k)})`]));
+const CAT = Object.fromEntries(Object.keys(CAT_LIGHT).map((k) => [k, `var(--cat-${k})`]));
+const varsCss = (theme, cat) =>
+  [...Object.entries(theme).map(([k, v]) => `${toVarName(k)}: ${v};`), ...Object.entries(cat).map(([k, v]) => `--cat-${k}: ${v};`)].join(" ");
+const THEME_CSS = `
+  :root { ${varsCss(THEME_LIGHT, CAT_LIGHT)} color-scheme: light; }
+  html.dark { ${varsCss(THEME_DARK, CAT_DARK)} color-scheme: dark; }
+`;
+
+// Nền nhạt của một màu: pha màu đó vào nền thẻ (dùng cho danh mục lịch, tự đúng ở cả hai giao diện).
+const softOf = (color) => `color-mix(in srgb, ${color} 14%, var(--c-card))`;
+
+// Giao diện được nhớ trong trình duyệt (mặc định Sáng, giống app Nhật Ký Giao Dịch).
+const THEME_STORAGE_KEY = "vct_theme";
+function readSavedTheme() {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
 
 const FONT_SANS = "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 const FONT_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
@@ -357,9 +416,9 @@ const IS_DEV =
   (typeof process !== "undefined" && process.env && process.env.NODE_ENV === "development");
 
 const STATUS = {
-  todo: { label: "Chưa thực hiện", color: C.inkSoft, soft: C.subtle, Icon: Circle },
-  doing: { label: "Đang thực hiện", color: C.accent, soft: C.accentSoft, Icon: Clock3 },
-  done: { label: "Đã hoàn thành", color: C.done, soft: C.doneSoft, Icon: CheckCircle2 },
+  todo: { label: "Chưa thực hiện", color: C.inkSoft, soft: C.subtle, fill: C.fillTodo, Icon: Circle },
+  doing: { label: "Đang thực hiện", color: C.accent, soft: C.accentSoft, fill: C.fillAccent, Icon: Clock3 },
+  done: { label: "Đã hoàn thành", color: C.done, soft: C.doneSoft, fill: C.fillDone, Icon: CheckCircle2 },
 };
 
 const NAV_ITEMS = [
@@ -374,14 +433,18 @@ const USERS_NAV_ITEM = { key: "users", label: "Người dùng", Icon: Users };
 // Built-in categories. Users can add their own on top of these (see customEventTypes
 // state in the main App component) — "Khác" was removed in favor of that.
 const BASE_EVENT_TYPES = {
-  appointment: { label: "Lịch hẹn", color: C.accent, soft: C.accentSoft },
-  meeting: { label: "Lịch họp", color: "#3D7EA6", soft: "#DCEAF2" },
-  reminder: { label: "Nhắc nhở", color: C.danger, soft: C.dangerSoft },
+  appointment: { label: "Lịch hẹn", color: C.accent, soft: softOf(C.accent) },
+  meeting: { label: "Lịch họp", color: CAT.blue, soft: softOf(CAT.blue) },
+  reminder: { label: "Nhắc nhở", color: C.danger, soft: softOf(C.danger) },
   // "Cá nhân" trước đây chỉ nằm trong state của trình duyệt (không lưu DB); giờ là danh mục có sẵn.
-  personal: { label: "Cá nhân", color: "#6B5B95", soft: "#EDE8F5" },
+  personal: { label: "Cá nhân", color: CAT.purple, soft: softOf(CAT.purple) },
 };
 
 // Colors auto-assigned to new custom categories, cycled in order of creation.
+// Danh mục tự tạo được lưu trong DB bằng mã hex của bản Sáng; khi dùng, đổi sang biến màu tương ứng (có bản Tối).
+const CATEGORY_COLOR_VARS = Object.fromEntries(Object.entries(CAT_LIGHT).map(([name, hex]) => [hex.toLowerCase(), CAT[name]]));
+const resolveCategoryColor = (hex) => CATEGORY_COLOR_VARS[String(hex).toLowerCase()] || hex;
+
 const CUSTOM_TYPE_PALETTE = [
   { color: "#4C7A57", soft: "#E1EDE4" },
   { color: "#A65DA6", soft: "#F2E2F2" },
@@ -754,7 +817,7 @@ function EmptyState({ text, positive }) {
         fontSize: 13.5,
         border: `1px dashed ${positive ? C.done : C.line}`,
         borderRadius: 12,
-        background: positive ? C.doneSoft : "rgba(255,255,255,0.4)",
+        background: positive ? C.doneSoft : C.glass,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
@@ -819,7 +882,7 @@ function TaskTimerStrip({ task }) {
               height: "100%",
               width: `${percent}%`,
               borderRadius: 999,
-              background: `linear-gradient(90deg, rgba(28,27,24,0.3), ${emberColor})`,
+              background: `linear-gradient(90deg, ${C.fuseStart}, ${emberColor})`,
               transition: "width 1.2s linear, background 0.4s linear",
             }}
           />
@@ -976,8 +1039,8 @@ function EditTaskModal({ task, draft, onTitleChange, onCancel, onConfirm }) {
             title={!canConfirm ? "Cần nhập tên công việc" : undefined}
             style={{
               border: "none",
-              background: canConfirm ? C.accent : C.line,
-              color: canConfirm ? C.paper : C.inkFaint,
+              background: canConfirm ? C.fillAccent : C.line,
+              color: canConfirm ? "#FFFFFF" : C.inkFaint,
               borderRadius: 8,
               padding: "8px 16px",
               fontFamily: FONT_SANS,
@@ -1178,8 +1241,8 @@ function EventFormFields({ draft, onChange, idPrefix, eventTypes, onAddCategory,
                 border: "none",
                 borderRadius: 8,
                 padding: "0 14px",
-                background: newCategoryName.trim() ? C.accent : C.line,
-                color: newCategoryName.trim() ? C.paper : C.inkFaint,
+                background: newCategoryName.trim() ? C.fillAccent : C.line,
+                color: newCategoryName.trim() ? "#FFFFFF" : C.inkFaint,
                 fontFamily: FONT_SANS,
                 fontSize: 12.5,
                 fontWeight: 600,
@@ -1398,8 +1461,8 @@ function EditEventModal({ event, draft, onChange, onCancel, onConfirm, onDelete,
             title={!canConfirm ? "Cần nhập tiêu đề và ngày" : undefined}
             style={{
               border: "none",
-              background: canConfirm ? C.accent : C.line,
-              color: canConfirm ? C.paper : C.inkFaint,
+              background: canConfirm ? C.fillAccent : C.line,
+              color: canConfirm ? "#FFFFFF" : C.inkFaint,
               borderRadius: 8,
               padding: "8px 16px",
               fontFamily: FONT_SANS,
@@ -1450,7 +1513,9 @@ function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendDat
                     </Pie>
                     <Tooltip
                       formatter={(v, n) => [`${v} việc`, n]}
-                      contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}` }}
+                      contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}`, background: C.card, color: C.ink }}
+                      labelStyle={{ color: C.inkSoft }}
+                      cursor={{ fill: C.subtle }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -1483,7 +1548,9 @@ function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendDat
                     </Pie>
                     <Tooltip
                       formatter={(v, n) => [`${v} lịch`, n]}
-                      contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}` }}
+                      contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}`, background: C.card, color: C.ink }}
+                      labelStyle={{ color: C.inkSoft }}
+                      cursor={{ fill: C.subtle }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -1544,7 +1611,9 @@ function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendDat
                 />
                 <Tooltip
                   formatter={(v, n) => [`${v} việc`, n === "created" ? "Tạo mới" : "Hoàn thành"]}
-                  contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}` }}
+                  contentStyle={{ fontFamily: FONT_SANS, fontSize: 12, borderRadius: 8, border: `1px solid ${C.line}`, background: C.card, color: C.ink }}
+                      labelStyle={{ color: C.inkSoft }}
+                      cursor={{ fill: C.subtle }}
                 />
                 <Bar dataKey="created" fill={C.inkFaint} radius={[4, 4, 0, 0]} maxBarSize={28}>
                   <LabelList dataKey="created" position="top" formatter={(v) => (v > 0 ? v : "")} style={{ fontFamily: FONT_MONO, fontSize: 10, fill: C.inkSoft }} />
@@ -1864,7 +1933,7 @@ function AttachmentPanel({ task, editable, onAddFiles, onAddLink, onRemove, onPr
               <input ref={fileRef} type="file" multiple onChange={pickFiles} style={{ display: "none" }} />
 
               {linkOpen && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 10, border: `1px dashed ${C.line}`, borderRadius: 8, background: "rgba(255,255,255,0.6)" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 10, border: `1px dashed ${C.line}`, borderRadius: 8, background: C.glass }}>
                   <input
                     autoFocus
                     value={linkUrl}
@@ -1912,8 +1981,8 @@ function AttachmentPanel({ task, editable, onAddFiles, onAddLink, onRemove, onPr
                       style={{
                         ...smallBtn,
                         border: "none",
-                        background: linkUrl.trim() && !busy ? C.accent : C.line,
-                        color: linkUrl.trim() && !busy ? C.paper : C.inkFaint,
+                        background: linkUrl.trim() && !busy ? C.fillAccent : C.line,
+                        color: linkUrl.trim() && !busy ? "#FFFFFF" : C.inkFaint,
                         cursor: linkUrl.trim() && !busy ? "pointer" : "not-allowed",
                       }}
                     >
@@ -2102,7 +2171,7 @@ function TaskCard({
                   cursor: disabled ? "not-allowed" : "pointer",
                   borderRadius: 999,
                   padding: "4px 10px",
-                  background: active ? STATUS[s].color : "transparent",
+                  background: active ? STATUS[s].fill : "transparent",
                   color: active ? "#fff" : disabled ? C.inkFaint : C.inkSoft,
                   opacity: disabled && !active ? 0.45 : 1,
                   fontFamily: FONT_SANS,
@@ -2137,7 +2206,7 @@ function TaskCard({
             marginBottom: 0,
             border: `1px dashed ${C.line}`,
             borderRadius: 8,
-            background: "rgba(255,255,255,0.6)",
+            background: C.glass,
           }}
         >
           <div style={{ fontFamily: FONT_SANS, fontWeight: 600, fontSize: 12, color: C.ink, marginBottom: 8 }}>
@@ -2192,8 +2261,8 @@ function TaskCard({
               disabled={!subtaskInput.trim()}
               style={{
                 border: "none",
-                background: subtaskInput.trim() ? C.accent : C.line,
-                color: subtaskInput.trim() ? C.paper : C.inkFaint,
+                background: subtaskInput.trim() ? C.fillAccent : C.line,
+                color: subtaskInput.trim() ? "#FFFFFF" : C.inkFaint,
                 borderRadius: 8,
                 padding: "7px 14px",
                 fontFamily: FONT_SANS,
@@ -2314,7 +2383,7 @@ function TasksContent({
               border: "none",
               borderRadius: 8,
               padding: mobile ? "10px 14px" : "11px 18px",
-              background: C.accent,
+              background: C.fillAccent,
               color: "#FFFFFF",
               fontFamily: FONT_SANS,
               fontWeight: 600,
@@ -2453,7 +2522,7 @@ function WeekCalendarGrid({ mobile, weekStart, events, onEventClick, eventTypes 
                     width: 22,
                     height: 22,
                     borderRadius: 999,
-                    background: isToday ? C.accent : "transparent",
+                    background: isToday ? C.fillAccent : "transparent",
                   }}
                 >
                   {d.getDate()}
@@ -2495,7 +2564,7 @@ function WeekCalendarGrid({ mobile, weekStart, events, onEventClick, eventTypes 
                       gridRow: hour + 2,
                       borderTop: `1px solid ${C.line}`,
                       borderLeft: `1px solid ${C.line}`,
-                      background: isToday ? "rgba(201,100,66,0.06)" : "transparent",
+                      background: isToday ? C.todayWash : "transparent",
                       minHeight: rowH,
                     }}
                   />
@@ -2584,7 +2653,7 @@ function DayStrip({ weekDates, selectedDate, onSelect, events }) {
               cursor: "pointer",
               borderRadius: 8,
               padding: "6px 2px 7px",
-              background: isSel ? C.accent : "transparent",
+              background: isSel ? C.fillAccent : "transparent",
             }}
           >
             <span
@@ -2592,7 +2661,7 @@ function DayStrip({ weekDates, selectedDate, onSelect, events }) {
                 fontFamily: FONT_SANS,
                 fontSize: 9.5,
                 fontWeight: 600,
-                color: isSel ? C.paper : isToday ? C.accent : C.inkFaint,
+                color: isSel ? "#FFFFFF" : isToday ? C.accent : C.inkFaint,
               }}
             >
               {WEEKDAY_LABELS_SHORT[d.getDay()]}
@@ -2602,7 +2671,7 @@ function DayStrip({ weekDates, selectedDate, onSelect, events }) {
                 fontFamily: FONT_MONO,
                 fontSize: 13,
                 fontWeight: 700,
-                color: isSel ? C.paper : isToday ? C.accent : C.ink,
+                color: isSel ? "#FFFFFF" : isToday ? C.accent : C.ink,
               }}
             >
               {d.getDate()}
@@ -2612,7 +2681,7 @@ function DayStrip({ weekDates, selectedDate, onSelect, events }) {
                 width: 4,
                 height: 4,
                 borderRadius: 999,
-                background: datesWithEvents.has(iso) ? (isSel ? C.paper : C.accent) : "transparent",
+                background: datesWithEvents.has(iso) ? (isSel ? "#FFFFFF" : C.accent) : "transparent",
               }}
             />
           </button>
@@ -2865,8 +2934,8 @@ function CalendarContent({ mobile, eventDraft, onEventDraftChange, onAddEvent, e
               border: "none",
               borderRadius: 8,
               padding: mobile ? "10px 14px" : "10px 16px",
-              background: canAdd ? C.accent : C.line,
-              color: canAdd ? C.paper : C.inkFaint,
+              background: canAdd ? C.fillAccent : C.line,
+              color: canAdd ? "#FFFFFF" : C.inkFaint,
               fontFamily: FONT_SANS,
               fontWeight: 600,
               fontSize: mobile ? 12.5 : 13.5,
@@ -3024,7 +3093,7 @@ function UserTag({ children, color, soft }) {
 
 // Màu vòng tròn avatar suy ra ổn định từ email (giống colorFor tô màu danh mục bên "Sổ Tài Chính"),
 // để mỗi người dùng có 1 màu riêng, dễ phân biệt khi danh sách dài ra.
-const USER_AVATAR_PALETTE = [C.accent, C.amber, "#3D7EA6", C.done, "#6B5B95", "#5D6D7E"];
+const USER_AVATAR_PALETTE = [C.accent, C.amber, CAT.blue, C.done, CAT.purple, CAT.slate];
 function userColorFor(str) {
   let h = 0;
   for (let i = 0; i < (str || "").length; i++) h = str.charCodeAt(i) + ((h << 5) - h);
@@ -3040,7 +3109,7 @@ function UserAvatar({ email, size = 36 }) {
         width: size,
         height: size,
         borderRadius: 999,
-        background: `${color}22`,
+        background: `color-mix(in srgb, ${color} 13%, transparent)`,
         color,
         display: "flex",
         alignItems: "center",
@@ -3114,7 +3183,7 @@ function ConfirmModal({ open, title = "Xác nhận xoá", message, confirmLabel 
             onClick={onConfirm}
             style={{
               border: "none",
-              background: C.danger,
+              background: C.fillDanger,
               color: "#fff",
               borderRadius: 8,
               padding: "8px 16px",
@@ -3613,6 +3682,7 @@ function ArchiveContent({ mobile, archiveGroups, onRestore, onDelete, childrenBy
 }
 
 const GLOBAL_STYLE = `
+  ${THEME_CSS}
   @keyframes fuse-flicker { 0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 50% { transform: translate(-50%, -50%) scale(0.8); opacity: 0.7; } }
   @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   .spin { animation: spin 1s linear infinite; }
@@ -3639,7 +3709,7 @@ const GLOBAL_STYLE = `
   /* mục điều hướng: nền nhạt khi rê chuột */
   .nav-item:not(.is-active):hover { background: ${C.subtle} !important; color: ${C.ink} !important; }
   .icon-btn:hover, .ghost-btn:hover { background: ${C.subtle} !important; }
-  .btn-primary:hover { background: ${C.accentHover} !important; }
+  .btn-primary:hover { background: ${C.fillAccentHover} !important; }
   /* chiều cao khung nhìn: 100vh cho trình duyệt cũ, 100dvh (trừ thanh địa chỉ động) cho trình duyệt mới */
   .app-shell { height: 100vh; height: 100dvh; }
 `;
@@ -3937,7 +4007,7 @@ function AuthScreen({ mobile, initialMode = "login" }) {
               border: "none",
               borderRadius: 8,
               padding: "11px 14px",
-              background: loading ? C.line : C.accent,
+              background: loading ? C.line : C.fillAccent,
               color: loading ? C.inkFaint : "#FFFFFF",
               fontFamily: FONT_SANS,
               fontWeight: 700,
@@ -4123,10 +4193,32 @@ export default function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [addingSubtaskFor, setAddingSubtaskFor] = useState(null);
   const [subtaskInput, setSubtaskInput] = useState("");
+  // giao diện Sáng / Tối: nhớ trong trình duyệt, áp bằng class "dark" trên <html>
+  const [theme, setTheme] = useState(readSavedTheme);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      /* bỏ qua nếu trình duyệt chặn localStorage */
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#181715" : "#FAF9F5");
+  }, [theme]);
+  const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
+  const themeTitle = theme === "light" ? "Chuyển sang Giao diện Tối" : "Chuyển sang Giao diện Sáng";
+
   // user-created calendar categories, layered on top of BASE_EVENT_TYPES (see "+ Thêm danh mục mới");
   // được lưu trong bảng event_categories và nạp lại mỗi lần đăng nhập
   const [customEventTypes, setCustomEventTypes] = useState({});
-  const eventTypes = useMemo(() => ({ ...BASE_EVENT_TYPES, ...customEventTypes }), [customEventTypes]);
+  const eventTypes = useMemo(() => {
+    const custom = {};
+    Object.entries(customEventTypes).forEach(([key, def]) => {
+      const color = resolveCategoryColor(def.color);
+      custom[key] = { ...def, color, soft: softOf(color) };
+    });
+    return { ...BASE_EVENT_TYPES, ...custom };
+  }, [customEventTypes]);
   const [, setTick] = useState(0);
   // Bản mới nhất của danh sách việc/lịch — để bộ đếm dọn dẹp mỗi phút đọc được mà không phải chạy
   // tác vụ phụ (xoá DB / Storage) bên trong hàm cập nhật state.
@@ -4791,7 +4883,7 @@ export default function App() {
           padding: realDevice ? "env(safe-area-inset-top, 0px) 16px 0" : "0 16px",
           boxSizing: "border-box",
           borderBottom: `1px solid ${C.line}`,
-          background: "rgba(250,249,245,0.95)",
+          background: C.glassBar,
           backdropFilter: "blur(4px)",
           WebkitBackdropFilter: "blur(4px)",
           display: "flex",
@@ -4808,6 +4900,27 @@ export default function App() {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
           {IS_DEV && <DeviceToggle device={device} onChange={handleDeviceChange} compact />}
+          <button
+            onClick={toggleTheme}
+            aria-label="Chuyển đổi giao diện Sáng / Tối"
+            title={themeTitle}
+            className="icon-btn"
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 8,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: `1px solid ${C.line}`,
+              background: C.card,
+              color: theme === "light" ? C.inkSoft : C.accent,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+          </button>
           <button
             onClick={handleSignOut}
             aria-label="Đăng xuất"
@@ -4839,7 +4952,7 @@ export default function App() {
         style={{
           flexShrink: 0,
           borderTop: `1px solid ${C.line}`,
-          background: "rgba(250,249,245,0.95)",
+          background: C.glassBar,
           backdropFilter: "blur(8px)",
           WebkitBackdropFilter: "blur(8px)",
           paddingBottom: realDevice ? "env(safe-area-inset-bottom, 0px)" : 0,
@@ -4966,12 +5079,40 @@ export default function App() {
           })}
         </nav>
 
-        {IS_DEV && (
-          <div style={{ padding: 12, borderTop: `1px solid ${C.line}` }}>
-            <div style={{ fontSize: 11, color: C.inkFaint, marginBottom: 6, fontWeight: 600 }}>GIAO DIỆN</div>
-            <DeviceToggle device={device} onChange={handleDeviceChange} />
-          </div>
-        )}
+        <div style={{ padding: 12, borderTop: `1px solid ${C.line}`, display: "flex", flexDirection: "column", gap: 12 }}>
+          {IS_DEV && (
+            <div>
+              <div style={{ fontSize: 11, color: C.inkFaint, marginBottom: 6, fontWeight: 600 }}>KIỂU HIỂN THỊ</div>
+              <DeviceToggle device={device} onChange={handleDeviceChange} />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={themeTitle}
+            aria-label="Chuyển đổi giao diện Sáng / Tối"
+            className="ghost-btn"
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              minHeight: 40,
+              padding: "0 12px",
+              border: `1px solid ${C.line}`,
+              background: C.card,
+              borderRadius: 8,
+              cursor: "pointer",
+              fontFamily: FONT_SANS,
+              fontSize: 12,
+              fontWeight: 500,
+              color: C.ink,
+            }}
+          >
+            <span style={{ whiteSpace: "nowrap" }}>{theme === "light" ? "Giao diện Sáng" : "Giao diện Tối"}</span>
+            {theme === "light" ? <Sun size={16} color={C.accent} style={{ flexShrink: 0 }} /> : <Moon size={16} color={C.accent} style={{ flexShrink: 0 }} />}
+          </button>
+        </div>
       </aside>
 
       {/* Cột nội dung: thanh tiêu đề cố định + vùng nội dung cuộn riêng */}
@@ -4982,7 +5123,7 @@ export default function App() {
             height: 56,
             padding: "0 32px",
             borderBottom: `1px solid ${C.line}`,
-            background: "rgba(250,249,245,0.95)",
+            background: C.glassBar,
             backdropFilter: "blur(4px)",
             WebkitBackdropFilter: "blur(4px)",
             display: "flex",

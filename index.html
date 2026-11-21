@@ -18,6 +18,20 @@
     <meta name="apple-mobile-web-app-title" content="Việc Của Tôi" />
     <meta name="format-detection" content="telephone=no" />
 
+    <!-- Áp giao diện Tối NGAY khi tải trang (trước khi React chạy) để không bị nháy nền sáng.
+         Khoá "vct_theme" do App ghi lại mỗi khi bạn bấm nút chuyển Sáng/Tối. -->
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem("vct_theme") === "dark") {
+            document.documentElement.classList.add("dark");
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute("content", "#181715");
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
@@ -47,12 +61,21 @@
         padding: 0;
         min-height: 100%;
         background: #faf9f5;
+        color: #1c1b18;
         /* Bỏ hiệu ứng "bật" viền khi kéo quá đầu/cuối trang trên mobile */
         overscroll-behavior: none;
         -webkit-overflow-scrolling: touch;
       }
       #root {
         min-height: 100%;
+      }
+      /* Giao diện Tối: nền/chữ lúc chưa có React (cùng giá trị với biến --c-paper / --c-ink trong App.jsx) */
+      html.dark {
+        color-scheme: dark;
+      }
+      html.dark body {
+        background: #181715;
+        color: #f2efe9;
       }
       /* Bỏ viền xanh/xám khi chạm vào nút, link trên mobile */
       * {
