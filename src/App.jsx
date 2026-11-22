@@ -129,6 +129,41 @@ const THEME_CSS = `
 // Nền nhạt của một màu: pha màu đó vào nền thẻ (dùng cho danh mục lịch, tự đúng ở cả hai giao diện).
 const softOf = (color) => `color-mix(in srgb, ${color} 14%, var(--c-card))`;
 
+// Thanh bên (bản web): thu gọn còn icon / mở rộng đủ chữ — nhớ trong trình duyệt, mặc định mở rộng.
+const SIDEBAR_STORAGE_KEY = "vct_sidebar_collapsed";
+const SIDEBAR_WIDTH_OPEN = 256;
+const SIDEBAR_WIDTH_COLLAPSED = 72;
+function readSavedSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+// Icon thu gọn / mở rộng thanh bên (cùng hình với PanelLeftClose / PanelLeftOpen của lucide; vẽ sẵn ở đây để
+// không phụ thuộc việc phiên bản lucide-react đang cài có đủ icon này hay không).
+function PanelLeftIcon({ open, size = 16, strokeWidth = 2 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18" />
+      <path d={open ? "m14 9 3 3-3 3" : "m16 15-3-3 3-3"} />
+    </svg>
+  );
+}
+
 // Giao diện được nhớ trong trình duyệt (mặc định Sáng, giống app Nhật Ký Giao Dịch).
 const THEME_STORAGE_KEY = "vct_theme";
 function readSavedTheme() {
@@ -4206,6 +4241,17 @@ export default function App() {
     if (metaTheme) metaTheme.setAttribute("content", theme === "dark" ? "#181715" : "#FAF9F5");
   }, [theme]);
   const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
+
+  // thanh bên (bản web) thu gọn / mở rộng
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSavedSidebarCollapsed);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarCollapsed));
+    } catch {
+      /* bỏ qua nếu trình duyệt chặn localStorage */
+    }
+  }, [sidebarCollapsed]);
+  const toggleSidebar = () => setSidebarCollapsed((v) => !v);
   const themeTitle = theme === "light" ? "Chuyển sang Giao diện Tối" : "Chuyển sang Giao diện Sáng";
 
   // user-created calendar categories, layered on top of BASE_EVENT_TYPES (see "+ Thêm danh mục mới");
@@ -5033,13 +5079,61 @@ export default function App() {
     <div className="app-shell" style={{ display: "flex", overflow: "hidden", background: C.paper, color: C.ink, fontFamily: FONT_SANS }}>
       <style>{GLOBAL_STYLE}</style>
 
-      {/* Thanh bên trái cố định */}
-      <aside style={{ width: 256, flexShrink: 0, display: "flex", flexDirection: "column", borderRight: `1px solid ${C.line}`, background: C.paper }}>
-        <div style={{ height: 56, flexShrink: 0, display: "flex", alignItems: "center", padding: "0 16px", borderBottom: `1px solid ${C.line}` }}>
-          <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Việc Của Tôi</span>
+      {/* Thanh bên trái cố định — thu gọn (chỉ icon) / mở rộng (đủ chữ) */}
+      <aside
+        style={{
+          width: sidebarCollapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_OPEN,
+          boxSizing: "border-box", // gồm cả đường viền phải: đúng 256px / 72px
+          flexShrink: 0,
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+          borderRight: `1px solid ${C.line}`,
+          background: C.paper,
+          transition: "width 0.2s ease",
+        }}
+      >
+        <div
+          style={{
+            height: 56,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: sidebarCollapsed ? "center" : "space-between",
+            gap: 8,
+            padding: sidebarCollapsed ? "0 8px" : "0 16px",
+            borderBottom: `1px solid ${C.line}`,
+          }}
+        >
+          {!sidebarCollapsed && (
+            <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.01em", color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Việc Của Tôi</span>
+          )}
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            title={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+            aria-label={sidebarCollapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+            aria-expanded={!sidebarCollapsed}
+            className="icon-btn"
+            style={{
+              width: 36,
+              height: 36,
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              border: "none",
+              borderRadius: 8,
+              background: "transparent",
+              color: C.inkSoft,
+              cursor: "pointer",
+            }}
+          >
+            <PanelLeftIcon open={sidebarCollapsed} />
+          </button>
         </div>
 
-        <nav aria-label="Điều hướng chính" style={{ flex: 1, padding: "16px 12px", display: "flex", flexDirection: "column", gap: 4, overflowY: "auto" }}>
+        <nav aria-label="Điều hướng chính" style={{ flex: 1, padding: "16px 12px", display: "flex", flexDirection: "column", gap: 4, overflowY: "auto", overflowX: "hidden" }}>
           {navItems.map(({ key, label, Icon }) => {
             const isActive = view === key;
             const count = key === "tasks" ? activeTasks.length : key === "archive" ? doneTasks.length : key === "calendar" ? upcomingEventCount : 0;
@@ -5047,16 +5141,19 @@ export default function App() {
               <button
                 key={key}
                 onClick={() => setView(key)}
+                title={sidebarCollapsed ? label : undefined}
                 aria-label={label}
                 aria-current={isActive ? "page" : undefined}
                 className={`nav-item${isActive ? " is-active" : ""}`}
                 style={{
+                  position: "relative",
                   width: "100%",
                   display: "flex",
                   alignItems: "center",
-                  gap: 10,
+                  justifyContent: sidebarCollapsed ? "center" : "flex-start",
+                  gap: sidebarCollapsed ? 0 : 10,
                   minHeight: 40,
-                  padding: "0 12px",
+                  padding: sidebarCollapsed ? 0 : "0 12px",
                   borderRadius: 8,
                   cursor: "pointer",
                   textAlign: "left",
@@ -5070,17 +5167,41 @@ export default function App() {
                 }}
               >
                 <Icon size={16} strokeWidth={2} style={{ flexShrink: 0, color: isActive ? C.accent : C.inkSoft }} />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
-                {count > 0 && (
-                  <span style={{ marginLeft: "auto", fontFamily: FONT_MONO, fontSize: 10.5, color: C.inkFaint }}>{count}</span>
-                )}
+                {!sidebarCollapsed && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>}
+                {count > 0 &&
+                  (sidebarCollapsed ? (
+                    // thu gọn: số lượng thành huy hiệu nhỏ ở góc icon để không mất thông tin
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: 2,
+                        right: 4,
+                        minWidth: 16,
+                        height: 16,
+                        padding: "0 4px",
+                        boxSizing: "border-box",
+                        borderRadius: 999,
+                        background: C.subtle,
+                        border: `1px solid ${C.line}`,
+                        color: C.inkSoft,
+                        fontFamily: FONT_MONO,
+                        fontSize: 9.5,
+                        lineHeight: "14px",
+                        textAlign: "center",
+                      }}
+                    >
+                      {count}
+                    </span>
+                  ) : (
+                    <span style={{ marginLeft: "auto", fontFamily: FONT_MONO, fontSize: 10.5, color: C.inkFaint }}>{count}</span>
+                  ))}
               </button>
             );
           })}
         </nav>
 
         <div style={{ padding: 12, borderTop: `1px solid ${C.line}`, display: "flex", flexDirection: "column", gap: 12 }}>
-          {IS_DEV && (
+          {IS_DEV && !sidebarCollapsed && (
             <div>
               <div style={{ fontSize: 11, color: C.inkFaint, marginBottom: 6, fontWeight: 600 }}>KIỂU HIỂN THỊ</div>
               <DeviceToggle device={device} onChange={handleDeviceChange} />
@@ -5096,9 +5217,9 @@ export default function App() {
               width: "100%",
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
+              justifyContent: sidebarCollapsed ? "center" : "space-between",
               minHeight: 40,
-              padding: "0 12px",
+              padding: sidebarCollapsed ? 0 : "0 12px",
               border: `1px solid ${C.line}`,
               background: C.card,
               borderRadius: 8,
@@ -5109,7 +5230,7 @@ export default function App() {
               color: C.ink,
             }}
           >
-            <span style={{ whiteSpace: "nowrap" }}>{theme === "light" ? "Giao diện Sáng" : "Giao diện Tối"}</span>
+            {!sidebarCollapsed && <span style={{ whiteSpace: "nowrap" }}>{theme === "light" ? "Giao diện Sáng" : "Giao diện Tối"}</span>}
             {theme === "light" ? <Sun size={16} color={C.accent} style={{ flexShrink: 0 }} /> : <Moon size={16} color={C.accent} style={{ flexShrink: 0 }} />}
           </button>
         </div>
