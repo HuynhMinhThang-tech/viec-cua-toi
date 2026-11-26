@@ -2080,7 +2080,14 @@ function TaskCard({
   onPreviewImage,
 }) {
   const isChild = depth > 0;
-  const childTasks = childrenByParent[task.id] || [];
+  // Việc con "đã hoàn thành" được đẩy xuống dưới cùng danh sách con, còn "chưa thực hiện" /
+  // "đang thực hiện" được đẩy lên trên — để không phải cuộn tìm việc còn dang dở. Thứ tự
+  // tương đối giữa các việc cùng nhóm (chưa xong / đã xong) được giữ nguyên (sort ổn định).
+  // Việc CHA đã xong thì đã bị lọc vào Lưu trữ từ trước nên không cần xử lý ở đây.
+  const childTasks = useMemo(() => {
+    const raw = childrenByParent[task.id] || [];
+    return [...raw].sort((a, b) => (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0));
+  }, [childrenByParent, task.id]);
   const expanded = expandedTasks.has(task.id);
   const addingSubtask = addingSubtaskFor === task.id;
   const lockTodo = task.status === "doing";
