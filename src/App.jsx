@@ -562,6 +562,8 @@ function mapRow(row, signedByPath = {}) {
     status: row.status,
     parentId: row.parent_id ?? null,
     createdAt: row.created_at,
+    dueDate: row.due_date ?? null,
+    dueTime: row.due_time ?? null,
     startedAt: row.started_at,
     completedAt: row.completed_at,
     completedAtTs: row.completed_at_ts ? new Date(row.completed_at_ts).getTime() : null,
@@ -603,6 +605,10 @@ async function dbInsertTask(task) {
       title: task.title,
       status: task.status,
       created_at: task.createdAt,
+      // Hạn công việc: để trống ở form thì App đã tự điền sẵn "ngày tạo" trước khi gọi hàm này
+      // (xem addTask/confirmAddSubtask), nên ở đây luôn có due_date cụ thể, không dựa vào default của DB.
+      due_date: task.dueDate || task.createdAt,
+      due_time: task.dueTime || null,
       parent_id: task.parentId || null,
     })
     .select()
@@ -611,8 +617,11 @@ async function dbInsertTask(task) {
   return mapRow(data);
 }
 
-async function dbUpdateTask(id, { title }) {
-  const { error } = await supabase.from("tasks").update({ title }).eq("id", id);
+async function dbUpdateTask(id, { title, dueDate, dueTime }) {
+  const { error } = await supabase
+    .from("tasks")
+    .update({ title, due_date: dueDate, due_time: dueTime || null })
+    .eq("id", id);
   if (error) throw error;
 }
 
@@ -985,9 +994,23 @@ function DeviceToggle({ device, onChange, compact }) {
 }
 
 /* simple description-only field used at task creation (no file — that only happens at completion) */
-function EditTaskModal({ task, draft, onTitleChange, onCancel, onConfirm }) {
+function EditTaskModal({ task, draft, onChange, onCancel, onConfirm }) {
   if (!task) return null;
+  const set = (patch) => onChange({ ...draft, ...patch });
   const canConfirm = draft.title.trim().length > 0;
+  const inputStyle = {
+    width: "100%",
+    marginTop: 6,
+    border: `1px solid ${C.line}`,
+    borderRadius: 8,
+    padding: "9px 12px",
+    fontFamily: FONT_SANS,
+    fontSize: 13,
+    color: C.ink,
+    outline: "none",
+    boxSizing: "border-box",
+    background: C.paper,
+  };
   return (
     <div
       style={{
@@ -1030,7 +1053,7 @@ function EditTaskModal({ task, draft, onTitleChange, onCancel, onConfirm }) {
           <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Tên công việc</label>
           <textarea
             value={draft.title}
-            onChange={(e) => onTitleChange(e.target.value)}
+            onChange={(e) => set({ title: e.target.value })}
             placeholder="Nhập tên công việc..."
             rows={3}
             style={{
@@ -1050,6 +1073,20 @@ function EditTaskModal({ task, draft, onTitleChange, onCancel, onConfirm }) {
             }}
           />
         </div>
+
+        <div style={{ marginBottom: 14, display: "flex", gap: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Ngày hạn</label>
+            <input type="date" value={draft.dueDate} onChange={(e) => set({ dueDate: e.target.value })} style={inputStyle} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Giờ hạn (không bắt buộc)</label>
+            <input type="time" value={draft.dueTime} onChange={(e) => set({ dueTime: e.target.value })} style={inputStyle} />
+          </div>
+        </div>
+        <p style={{ fontFamily: FONT_SANS, fontSize: 10.5, color: C.inkFaint, margin: "-8px 0 14px" }}>
+          Để trống ngày hạn = hết hạn trong ngày tạo công việc.
+        </p>
 
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 18 }}>
           <button
@@ -1516,7 +1553,7 @@ function EditEventModal({ event, draft, onChange, onCancel, onConfirm, onDelete,
 
 /* ==================== tab content components ==================== */
 
-function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendData, eventsToday, eventsThisWeek, eventTypeChartData }) {
+function DashboardContent({ mobile, stats, statusChartData, trendData, eventsToday, eventsThisWeek, eventTypeChartData, agendaItems, onAgendaItemClick }) {
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr 1fr" : "repeat(5, 1fr)", gap: mobile ? 10 : 14 }}>
@@ -1527,7 +1564,6 @@ function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendDat
         <StatCard label="Hoàn thành hôm nay" value={stats.doneToday} color={C.done} mobile={mobile} />
         <StatCard label="Tỷ lệ hoàn thành" value={`${stats.rate}%`} color={C.ink} mobile={mobile} />
         <StatCard label="Thời gian hoàn thành TB" value={stats.avgMs != null ? formatDuration(stats.avgMs) : "—"} color={C.accent} mobile={mobile} small />
-        <StatCard label="Việc tồn đọng > 2 ngày" value={staleTasks.length} color={staleTasks.length ? C.danger : C.done} mobile={mobile} />
         <StatCard label="Lịch hôm nay" value={eventsToday} color={C.accent} mobile={mobile} />
         <StatCard label="Lịch tuần này" value={eventsThisWeek} color={C.amber} mobile={mobile} />
       </div>
@@ -1663,48 +1699,61 @@ function DashboardContent({ mobile, stats, staleTasks, statusChartData, trendDat
       </div>
 
       <h3 style={{ fontFamily: FONT_SANS, fontSize: mobile ? 16 : 18, fontWeight: 600, color: C.ink, margin: mobile ? "22px 0 10px" : "28px 0 12px" }}>
-        Công việc tồn đọng
+        Lịch
       </h3>
-      {staleTasks.length === 0 ? (
-        <EmptyState positive text="Không có công việc nào bị tồn đọng — bạn đang theo kịp tiến độ rất tốt!" />
+      {agendaItems.length === 0 ? (
+        <EmptyState positive text="Chưa có hạn công việc hay lịch nào sắp tới." />
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {staleTasks.map((t) => (
-            <div
-              key={t.id}
-              style={{
-                background: C.card,
-                border: `1px solid ${C.line}`,
-                borderLeft: `3px solid ${C.danger}`,
-                borderRadius: 12,
-                padding: mobile ? "10px 12px" : "12px 16px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 10,
-              }}
-            >
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div
-                  style={{
-                    fontFamily: FONT_SANS,
-                    fontSize: mobile ? 13 : 14,
-                    color: C.ink,
-                    fontWeight: 500,
-                    whiteSpace: "pre-wrap",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  {t.title}
+          {agendaItems.map((item) => {
+            const tagColor = item.kind === "task" ? (item.overdue ? C.danger : C.accent) : item.typeColor || C.accent;
+            const tagLabel = item.kind === "task" ? "Hạn công việc" : item.typeLabel || "Lịch";
+            return (
+              <button
+                key={item.id}
+                onClick={() => onAgendaItemClick(item)}
+                style={{
+                  textAlign: "left",
+                  background: C.card,
+                  border: `1px solid ${C.line}`,
+                  borderLeft: `3px solid ${tagColor}`,
+                  borderRadius: 12,
+                  padding: mobile ? "10px 12px" : "12px 16px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                  cursor: "pointer",
+                  font: "inherit",
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    {item.overdue ? <AlertTriangle size={11} color={tagColor} strokeWidth={2.5} /> : <CalendarClock size={11} color={tagColor} strokeWidth={2.5} />}
+                    <span style={{ fontFamily: FONT_MONO, fontSize: 10.5, fontWeight: 700, color: tagColor }}>
+                      {formatVN(item.date)}
+                      {item.time ? ` · ${formatTimeHM(item.time)}` : ""} · {tagLabel}
+                      {item.overdue ? " · quá hạn" : ""}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: FONT_SANS,
+                      fontSize: mobile ? 13 : 14,
+                      color: C.ink,
+                      fontWeight: 500,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      marginTop: 4,
+                    }}
+                  >
+                    {item.title}
+                  </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 4 }}>
-                  <AlertTriangle size={11} color={C.danger} strokeWidth={2.5} />
-                  <span style={{ fontFamily: FONT_MONO, fontSize: 10.5, color: C.danger }}>{t.reason}</span>
-                </div>
-              </div>
-              <StatusPill status={t.status} />
-            </div>
-          ))}
+                {item.kind === "task" ? <StatusPill status={item.status} /> : null}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -2150,6 +2199,27 @@ function TaskCard({
                 <span style={{ fontFamily: FONT_MONO, fontSize: 10.5, color: C.inkFaint }}>
                   Tạo ngày {formatVN(task.createdAt)}
                 </span>
+                {task.dueDate && (() => {
+                  const overdue = task.status !== "done" && isPastDateTime(task.dueDate, task.dueTime);
+                  return (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 3,
+                        fontFamily: FONT_MONO,
+                        fontSize: 10.5,
+                        fontWeight: overdue ? 700 : 400,
+                        color: overdue ? C.danger : C.inkFaint,
+                      }}
+                    >
+                      <CalendarClock size={11} strokeWidth={2.5} />
+                      Hạn {formatVN(task.dueDate)}
+                      {task.dueTime ? ` · ${formatTimeHM(task.dueTime)}` : ""}
+                      {overdue ? " · quá hạn" : ""}
+                    </span>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -2366,6 +2436,10 @@ function TasksContent({
   mobile,
   input,
   onInputChange,
+  dueDate,
+  onDueDateChange,
+  dueTime,
+  onDueTimeChange,
   onAddTask,
   activeTasks,
   childrenByParent,
@@ -2385,37 +2459,70 @@ function TasksContent({
   onRemoveAttachment,
   onPreviewImage,
 }) {
+  const dateTimeInputStyle = {
+    border: `1px solid ${C.line}`,
+    borderRadius: 8,
+    padding: mobile ? "8px 9px" : "9px 11px",
+    fontFamily: FONT_SANS,
+    fontSize: mobile ? 12 : 13,
+    color: C.ink,
+    outline: "none",
+    background: C.card,
+    boxSizing: "border-box",
+  };
   return (
     <div>
       <div style={{ marginBottom: mobile ? 16 : 20 }}>
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
-          <textarea
-            value={input}
-            onChange={(e) => onInputChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                onAddTask();
-              }
-            }}
-            placeholder="Nhập công việc mới..."
-            rows={1}
-            style={{
-              flex: 1,
-              border: `1px solid ${C.line}`,
-              borderRadius: 8,
-              padding: mobile ? "10px 12px" : "11px 14px",
-              fontFamily: FONT_SANS,
-              fontSize: mobile ? 13 : 14,
-              color: C.ink,
-              outline: "none",
-              background: C.card,
-              resize: "vertical",
-              minHeight: mobile ? 38 : 42,
-              boxSizing: "border-box",
-              whiteSpace: "pre-wrap",
-            }}
-          />
+        <textarea
+          value={input}
+          onChange={(e) => onInputChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              onAddTask();
+            }
+          }}
+          placeholder="Nhập công việc mới..."
+          rows={1}
+          style={{
+            width: "100%",
+            border: `1px solid ${C.line}`,
+            borderRadius: 8,
+            padding: mobile ? "10px 12px" : "11px 14px",
+            fontFamily: FONT_SANS,
+            fontSize: mobile ? 13 : 14,
+            color: C.ink,
+            outline: "none",
+            background: C.card,
+            resize: "vertical",
+            minHeight: mobile ? 38 : 42,
+            boxSizing: "border-box",
+            whiteSpace: "pre-wrap",
+          }}
+        />
+        <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
+          <div>
+            <label style={{ display: "block", fontFamily: FONT_SANS, fontSize: 10.5, fontWeight: 600, color: C.inkSoft, marginBottom: 3 }}>
+              Hạn — ngày (để trống = hôm nay)
+            </label>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => onDueDateChange(e.target.value)}
+              style={dateTimeInputStyle}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontFamily: FONT_SANS, fontSize: 10.5, fontWeight: 600, color: C.inkSoft, marginBottom: 3 }}>
+              Giờ (không bắt buộc)
+            </label>
+            <input
+              type="time"
+              value={dueTime}
+              onChange={(e) => onDueTimeChange(e.target.value)}
+              style={dateTimeInputStyle}
+            />
+          </div>
           <button className="btn-primary"
             onClick={onAddTask}
             style={{
@@ -2432,13 +2539,13 @@ function TasksContent({
               fontSize: mobile ? 12.5 : 13.5,
               cursor: "pointer",
               flexShrink: 0,
+              marginLeft: "auto",
             }}
           >
             <Plus size={15} strokeWidth={2.5} />
             {!mobile && "Thêm"}
           </button>
         </div>
-
       </div>
 
       {activeTasks.length === 0 ? (
@@ -4222,8 +4329,12 @@ export default function App() {
   }, [view, isAdmin]);
   const [device, setDevice] = useState(detectDevice);
   const [input, setInput] = useState("");
+  // Hạn chót của công việc MỚI đang soạn trên thanh thêm việc — để trống thì addTask() tự điền
+  // "ngày tạo" (xem addTask bên dưới), không ép người dùng phải chọn ngày mỗi lần thêm việc.
+  const [taskDueDate, setTaskDueDate] = useState("");
+  const [taskDueTime, setTaskDueTime] = useState("");
   const [editingTaskId, setEditingTaskId] = useState(null);
-  const [editDraft, setEditDraft] = useState({ title: "" });
+  const [editDraft, setEditDraft] = useState({ title: "", dueDate: "", dueTime: "" });
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState(null); // việc đang chờ xác nhận xoá
   const [events, setEvents] = useState([]);
   const [eventDraft, setEventDraft] = useState(emptyEventForm);
@@ -4427,12 +4538,21 @@ export default function App() {
   const addTask = async () => {
     const title = input.trim();
     if (!title) return;
+    const createdAt = todayISO();
+    // Hạn chót: để trống ngày thì hạn = ngày tạo (hôm nay); có ngày mà để trống giờ thì hiểu là
+    // hạn trong cả ngày đó, không chốt giờ cụ thể.
+    const dueDate = taskDueDate || createdAt;
+    const dueTime = taskDueDate ? taskDueTime || null : null;
     const draft = {
       title,
       status: "todo",
-      createdAt: todayISO(),
+      createdAt,
+      dueDate,
+      dueTime,
     };
     setInput("");
+    setTaskDueDate("");
+    setTaskDueTime("");
     try {
       const saved = await dbInsertTask(draft);
       setTasks((prev) => [saved, ...prev]);
@@ -4532,7 +4652,7 @@ export default function App() {
   };
 
   const openEditTask = (task) => {
-    setEditDraft({ title: task.title });
+    setEditDraft({ title: task.title, dueDate: task.dueDate || "", dueTime: task.dueTime || "" });
     setEditingTaskId(task.id);
   };
 
@@ -4540,12 +4660,16 @@ export default function App() {
     const title = editDraft.title.trim();
     if (!title) return;
     const id = editingTaskId;
+    const current = tasks.find((t) => t.id === id);
+    // Để trống ngày hạn = hết hạn trong ngày TẠO công việc (không phải ngày đang sửa), giống lúc tạo mới.
+    const dueDate = editDraft.dueDate || current?.createdAt || todayISO();
+    const dueTime = editDraft.dueDate ? editDraft.dueTime || null : null;
 
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, title } : t)));
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, title, dueDate, dueTime } : t)));
     setEditingTaskId(null);
 
     try {
-      await dbUpdateTask(id, { title });
+      await dbUpdateTask(id, { title, dueDate, dueTime });
     } catch (err) {
       alert("Không lưu được thay đổi: " + err.message);
     }
@@ -4697,20 +4821,55 @@ export default function App() {
     return { total, todo, doing, done, doneToday, rate, avgMs };
   }, [tasks]);
 
-  const staleTasks = useMemo(() => {
-    return tasks
-      .filter((t) => {
-        if (t.status === "todo") return daysSince(t.createdAt) >= 2;
-        if (t.status === "doing") return t.startedAt && daysSince(t.startedAt) >= 3;
-        return false;
-      })
+  // "Lịch" ở Tổng quan: gộp HẠN của công việc đang chờ/đang làm (due_date/due_time) với lịch tự tạo
+  // (bảng calendar_events), sắp theo ngày giờ tăng dần, để không phải nhìn 2 nơi mới biết sắp đến hạn
+  // gì. Việc đã hoàn thành thì hạn không còn ý nghĩa nữa (đã nằm trong Lưu trữ) nên bỏ qua.
+  const agendaItems = useMemo(() => {
+    const taskItems = tasks
+      .filter((t) => t.status !== "done" && t.dueDate)
       .map((t) => ({
-        ...t,
-        days: t.status === "todo" ? daysSince(t.createdAt) : daysSince(t.startedAt),
-        reason: t.status === "todo" ? `Chưa bắt đầu sau ${daysSince(t.createdAt)} ngày` : `Đang thực hiện ${daysSince(t.startedAt)} ngày chưa xong`,
-      }))
-      .sort((a, b) => b.days - a.days);
-  }, [tasks]);
+        kind: "task",
+        id: `task-${t.id}`,
+        refId: t.id,
+        date: t.dueDate,
+        time: t.dueTime || null,
+        title: t.title,
+        status: t.status,
+        overdue: isPastDateTime(t.dueDate, t.dueTime),
+      }));
+    const eventItems = events.map((ev) => ({
+      kind: "event",
+      id: `event-${ev.id}`,
+      refId: ev.id,
+      date: ev.eventDate,
+      time: ev.eventTime || null,
+      title: ev.title,
+      typeLabel: eventTypes[ev.eventType]?.label,
+      typeColor: eventTypes[ev.eventType]?.color,
+      overdue: !ev.confirmedAt && isPastDateTime(ev.eventDate, ev.eventTime),
+    }));
+    return [...taskItems, ...eventItems].sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      const at = a.time || "99:99";
+      const bt = b.time || "99:99";
+      return at < bt ? -1 : at > bt ? 1 : 0;
+    });
+  }, [tasks, events, eventTypes]);
+
+  // Bấm 1 mục trong "Lịch" ở Tổng quan: việc → mở việc đó bên tab Công việc; lịch → mở lịch đó bên tab Lịch.
+  const openAgendaItem = (item) => {
+    if (item.kind === "task") {
+      const task = tasks.find((t) => t.id === item.refId);
+      if (!task) return;
+      setView("tasks");
+      openEditTask(task);
+    } else {
+      const ev = events.find((e) => e.id === item.refId);
+      if (!ev) return;
+      setView("calendar");
+      openEditEvent(ev);
+    }
+  };
 
   const archiveGroups = useMemo(() => {
     const groups = {};
@@ -4772,12 +4931,13 @@ export default function App() {
         <DashboardContent
           mobile={mobile}
           stats={stats}
-          staleTasks={staleTasks}
           statusChartData={statusChartData}
           trendData={trendData}
           eventsToday={eventsToday}
           eventsThisWeek={eventsThisWeek}
           eventTypeChartData={eventTypeChartData}
+          agendaItems={agendaItems}
+          onAgendaItemClick={openAgendaItem}
         />
       );
     if (view === "tasks")
@@ -4786,6 +4946,10 @@ export default function App() {
           mobile={mobile}
           input={input}
           onInputChange={setInput}
+          dueDate={taskDueDate}
+          onDueDateChange={setTaskDueDate}
+          dueTime={taskDueTime}
+          onDueTimeChange={setTaskDueTime}
           onAddTask={addTask}
           activeTasks={activeTopLevelTasks}
           childrenByParent={childrenByParent}
@@ -4862,7 +5026,7 @@ export default function App() {
     <EditTaskModal
       task={editingTask}
       draft={editDraft}
-      onTitleChange={(v) => setEditDraft((prev) => ({ ...prev, title: v }))}
+      onChange={setEditDraft}
       onCancel={() => setEditingTaskId(null)}
       onConfirm={confirmEditTask}
     />
