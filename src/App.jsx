@@ -1551,6 +1551,165 @@ function EditEventModal({ event, draft, onChange, onCancel, onConfirm, onDelete,
   );
 }
 
+const MINI_WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+/* Lịch dạng lưới-tháng ở Tổng quan (kiểu "Lịch giao dịch"): mỗi ô ngày hiện gọn các mục rơi
+   đúng ngày đó (hạn công việc CHA + lịch tự tạo). Hoàn toàn tách biệt với tab "Lịch" (vẫn tuần/ngày
+   như cũ) — đây chỉ là một khối trên Tổng quan, tự quản lý tháng đang xem bằng state riêng. */
+function MonthAgendaCalendar({ mobile, agendaItems, onItemClick }) {
+  const [monthDate, setMonthDate] = useState(() => new Date());
+
+  const goPrev = () => setMonthDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1));
+  const goNext = () => setMonthDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
+  const goToday = () => setMonthDate(new Date());
+
+  const itemsByDate = useMemo(() => {
+    const map = {};
+    agendaItems.forEach((item) => {
+      if (!map[item.date]) map[item.date] = [];
+      map[item.date].push(item);
+    });
+    return map;
+  }, [agendaItems]);
+
+  // Lưới Thứ Hai→Chủ Nhật phủ trọn tháng đang xem, có kéo thêm vài ngày đầu/cuối của
+  // tháng trước/sau cho tròn tuần (những ngày đó hiển thị mờ, không phải trọng tâm).
+  const gridDays = useMemo(() => {
+    const year = monthDate.getFullYear();
+    const month = monthDate.getMonth();
+    const firstOfMonth = new Date(year, month, 1);
+    const mondayOffset = (firstOfMonth.getDay() + 6) % 7; // Chủ nhật(0) lùi 6, Thứ Hai(1) lùi 0...
+    const start = addDays(firstOfMonth, -mondayOffset);
+    const lastOfMonth = new Date(year, month + 1, 0);
+    const sundayOffset = (7 - lastOfMonth.getDay()) % 7;
+    const end = addDays(lastOfMonth, sundayOffset);
+    const days = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+    return days;
+  }, [monthDate]);
+
+  const todayIso = todayISO();
+  const totalInMonth = gridDays.reduce(
+    (sum, d) => (d.getMonth() === monthDate.getMonth() ? sum + (itemsByDate[localISODate(d)]?.length || 0) : sum),
+    0
+  );
+  const maxVisiblePerCell = mobile ? 1 : 2;
+  const navBtnStyle = {
+    border: `1px solid ${C.line}`,
+    background: C.card,
+    borderRadius: 6,
+    padding: "5px 6px",
+    cursor: "pointer",
+    color: C.inkSoft,
+    display: "flex",
+  };
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: mobile ? 10 : 14, flexWrap: "wrap" }}>
+        <button onClick={goPrev} title="Tháng trước" style={navBtnStyle}>
+          <ChevronLeft size={14} />
+        </button>
+        <span style={{ fontFamily: FONT_SANS, fontWeight: 700, fontSize: mobile ? 13.5 : 15, color: C.ink, minWidth: mobile ? 92 : 108 }}>
+          Tháng {monthDate.getMonth() + 1}/{monthDate.getFullYear()}
+        </span>
+        <button onClick={goNext} title="Tháng sau" style={navBtnStyle}>
+          <ChevronRight size={14} />
+        </button>
+        <button
+          onClick={goToday}
+          style={{ ...navBtnStyle, padding: "5px 10px", fontFamily: FONT_SANS, fontSize: 11.5, fontWeight: 600 }}
+        >
+          Hôm nay
+        </button>
+        <span style={{ marginLeft: "auto", fontFamily: FONT_SANS, fontSize: mobile ? 11 : 12, color: C.inkFaint }}>
+          {totalInMonth} mục trong tháng
+        </span>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: mobile ? 3 : 6 }}>
+        {MINI_WEEKDAYS.map((w) => (
+          <div
+            key={w}
+            style={{ textAlign: "center", fontFamily: FONT_SANS, fontSize: mobile ? 10 : 11, fontWeight: 600, color: C.inkFaint, padding: "2px 0" }}
+          >
+            {w}
+          </div>
+        ))}
+        {gridDays.map((d) => {
+          const iso = localISODate(d);
+          const inMonth = d.getMonth() === monthDate.getMonth();
+          const isToday = iso === todayIso;
+          const dayItems = itemsByDate[iso] || [];
+          const hasOverdue = dayItems.some((it) => it.overdue);
+          const cellBg = !inMonth ? "transparent" : hasOverdue ? C.dangerSoft : dayItems.length ? C.accentSoft : C.card;
+          const visible = dayItems.slice(0, maxVisiblePerCell);
+          const overflow = dayItems.length - visible.length;
+          return (
+            <div
+              key={iso}
+              style={{
+                border: `1px solid ${isToday ? C.danger : C.line}`,
+                borderRadius: 10,
+                minHeight: mobile ? 50 : 72,
+                padding: mobile ? "4px 5px" : "6px 7px",
+                background: cellBg,
+                opacity: inMonth ? 1 : 0.4,
+                display: "flex",
+                flexDirection: "column",
+                gap: 3,
+                boxSizing: "border-box",
+              }}
+            >
+              <span
+                style={{
+                  fontFamily: FONT_MONO,
+                  fontSize: mobile ? 10.5 : 11.5,
+                  fontWeight: isToday ? 700 : 500,
+                  color: isToday ? C.danger : inMonth ? C.ink : C.inkFaint,
+                }}
+              >
+                {d.getDate()}
+              </span>
+              {visible.map((item) => {
+                const itemColor = item.kind === "task" ? (item.overdue ? C.danger : C.accent) : item.typeColor || C.accent;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => onItemClick(item)}
+                    title={item.title}
+                    style={{
+                      textAlign: "left",
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      cursor: "pointer",
+                      font: "inherit",
+                      fontFamily: FONT_SANS,
+                      fontSize: mobile ? 9.5 : 10.5,
+                      fontWeight: 600,
+                      color: itemColor,
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      width: "100%",
+                    }}
+                  >
+                    {item.title}
+                  </button>
+                );
+              })}
+              {overflow > 0 && (
+                <span style={{ fontFamily: FONT_SANS, fontSize: mobile ? 9 : 10, color: C.inkFaint }}>+{overflow} khác</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ==================== tab content components ==================== */
 
 function DashboardContent({ mobile, stats, statusChartData, trendData, eventsToday, eventsThisWeek, eventTypeChartData, agendaItems, onAgendaItemClick }) {
@@ -1698,64 +1857,11 @@ function DashboardContent({ mobile, stats, statusChartData, trendData, eventsTod
         </SectionCard>
       </div>
 
-      <h3 style={{ fontFamily: FONT_SANS, fontSize: mobile ? 16 : 18, fontWeight: 600, color: C.ink, margin: mobile ? "22px 0 10px" : "28px 0 12px" }}>
-        Lịch
-      </h3>
-      {agendaItems.length === 0 ? (
-        <EmptyState positive text="Chưa có hạn công việc hay lịch nào sắp tới." />
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {agendaItems.map((item) => {
-            const tagColor = item.kind === "task" ? (item.overdue ? C.danger : C.accent) : item.typeColor || C.accent;
-            const tagLabel = item.kind === "task" ? "Hạn công việc" : item.typeLabel || "Lịch";
-            return (
-              <button
-                key={item.id}
-                onClick={() => onAgendaItemClick(item)}
-                style={{
-                  textAlign: "left",
-                  background: C.card,
-                  border: `1px solid ${C.line}`,
-                  borderLeft: `3px solid ${tagColor}`,
-                  borderRadius: 12,
-                  padding: mobile ? "10px 12px" : "12px 16px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  cursor: "pointer",
-                  font: "inherit",
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    {item.overdue ? <AlertTriangle size={11} color={tagColor} strokeWidth={2.5} /> : <CalendarClock size={11} color={tagColor} strokeWidth={2.5} />}
-                    <span style={{ fontFamily: FONT_MONO, fontSize: 10.5, fontWeight: 700, color: tagColor }}>
-                      {formatVN(item.date)}
-                      {item.time ? ` · ${formatTimeHM(item.time)}` : ""} · {tagLabel}
-                      {item.overdue ? " · quá hạn" : ""}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      fontFamily: FONT_SANS,
-                      fontSize: mobile ? 13 : 14,
-                      color: C.ink,
-                      fontWeight: 500,
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-word",
-                      marginTop: 4,
-                    }}
-                  >
-                    {item.title}
-                  </div>
-                </div>
-                {item.kind === "task" ? <StatusPill status={item.status} /> : null}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div style={{ marginTop: mobile ? 14 : 18 }}>
+        <SectionCard title="Lịch" mobile={mobile}>
+          <MonthAgendaCalendar mobile={mobile} agendaItems={agendaItems} onItemClick={onAgendaItemClick} />
+        </SectionCard>
+      </div>
     </div>
   );
 }
@@ -2462,17 +2568,27 @@ function TasksContent({
   const dateTimeInputStyle = {
     border: `1px solid ${C.line}`,
     borderRadius: 8,
-    padding: mobile ? "8px 9px" : "9px 11px",
+    padding: mobile ? "7px 8px" : "8px 10px",
     fontFamily: FONT_SANS,
-    fontSize: mobile ? 12 : 13,
+    fontSize: mobile ? 11.5 : 12.5,
     color: C.ink,
     outline: "none",
     background: C.card,
     boxSizing: "border-box",
   };
+  const inlineLabelStyle = {
+    fontFamily: FONT_SANS,
+    fontSize: mobile ? 10.5 : 11,
+    fontWeight: 600,
+    color: C.inkSoft,
+    whiteSpace: "nowrap",
+  };
   return (
     <div>
-      <div style={{ marginBottom: mobile ? 16 : 20 }}>
+      {/* Thanh thêm việc: tên việc + hạn ngày + hạn giờ + nút Thêm gộp chung MỘT hàng.
+          Ô tên việc co giãn (flex: 1) và chỉ chiếm phần còn lại sau khi 3 ô kia đã có chỗ,
+          thay vì chiếm hết chiều ngang như trước. */}
+      <div style={{ marginBottom: mobile ? 16 : 20, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <textarea
           value={input}
           onChange={(e) => onInputChange(e.target.value)}
@@ -2485,7 +2601,8 @@ function TasksContent({
           placeholder="Nhập công việc mới..."
           rows={1}
           style={{
-            width: "100%",
+            flex: "1 1 150px",
+            minWidth: 0,
             border: `1px solid ${C.line}`,
             borderRadius: 8,
             padding: mobile ? "10px 12px" : "11px 14px",
@@ -2500,52 +2617,47 @@ function TasksContent({
             whiteSpace: "pre-wrap",
           }}
         />
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
-          <div>
-            <label style={{ display: "block", fontFamily: FONT_SANS, fontSize: 10.5, fontWeight: 600, color: C.inkSoft, marginBottom: 3 }}>
-              Hạn — ngày (để trống = hôm nay)
-            </label>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => onDueDateChange(e.target.value)}
-              style={dateTimeInputStyle}
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", fontFamily: FONT_SANS, fontSize: 10.5, fontWeight: 600, color: C.inkSoft, marginBottom: 3 }}>
-              Giờ (không bắt buộc)
-            </label>
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => onDueTimeChange(e.target.value)}
-              style={dateTimeInputStyle}
-            />
-          </div>
-          <button className="btn-primary"
-            onClick={onAddTask}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-              border: "none",
-              borderRadius: 8,
-              padding: mobile ? "10px 14px" : "11px 18px",
-              background: C.fillAccent,
-              color: "#FFFFFF",
-              fontFamily: FONT_SANS,
-              fontWeight: 600,
-              fontSize: mobile ? 12.5 : 13.5,
-              cursor: "pointer",
-              flexShrink: 0,
-              marginLeft: "auto",
-            }}
-          >
-            <Plus size={15} strokeWidth={2.5} />
-            {!mobile && "Thêm"}
-          </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          <span style={inlineLabelStyle}>Hạn</span>
+          <input
+            type="date"
+            value={dueDate}
+            onChange={(e) => onDueDateChange(e.target.value)}
+            title="Hạn — ngày (để trống = hôm nay)"
+            style={{ ...dateTimeInputStyle, width: mobile ? 118 : 132 }}
+          />
         </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+          <span style={inlineLabelStyle}>Giờ</span>
+          <input
+            type="time"
+            value={dueTime}
+            onChange={(e) => onDueTimeChange(e.target.value)}
+            title="Giờ hạn (không bắt buộc)"
+            style={{ ...dateTimeInputStyle, width: mobile ? 86 : 96 }}
+          />
+        </div>
+        <button className="btn-primary"
+          onClick={onAddTask}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            border: "none",
+            borderRadius: 8,
+            padding: mobile ? "10px 14px" : "11px 18px",
+            background: C.fillAccent,
+            color: "#FFFFFF",
+            fontFamily: FONT_SANS,
+            fontWeight: 600,
+            fontSize: mobile ? 12.5 : 13.5,
+            cursor: "pointer",
+            flexShrink: 0,
+          }}
+        >
+          <Plus size={15} strokeWidth={2.5} />
+          {!mobile && "Thêm"}
+        </button>
       </div>
 
       {activeTasks.length === 0 ? (
@@ -4821,12 +4933,13 @@ export default function App() {
     return { total, todo, doing, done, doneToday, rate, avgMs };
   }, [tasks]);
 
-  // "Lịch" ở Tổng quan: gộp HẠN của công việc đang chờ/đang làm (due_date/due_time) với lịch tự tạo
-  // (bảng calendar_events), sắp theo ngày giờ tăng dần, để không phải nhìn 2 nơi mới biết sắp đến hạn
-  // gì. Việc đã hoàn thành thì hạn không còn ý nghĩa nữa (đã nằm trong Lưu trữ) nên bỏ qua.
+  // "Lịch" ở Tổng quan: gộp HẠN của công việc CHA đang chờ/đang làm (due_date/due_time) với lịch tự
+  // tạo (bảng calendar_events), sắp theo ngày giờ tăng dần. Việc CON cố tình bỏ qua ở đây — có thể rất
+  // nhiều việc con nhỏ lẻ, hiện hết sẽ rối lưới tháng; muốn xem chi tiết thì mở việc cha trong tab
+  // Công việc. Việc đã hoàn thành thì hạn không còn ý nghĩa nữa (đã nằm trong Lưu trữ) nên cũng bỏ qua.
   const agendaItems = useMemo(() => {
     const taskItems = tasks
-      .filter((t) => t.status !== "done" && t.dueDate)
+      .filter((t) => t.status !== "done" && t.dueDate && !t.parentId)
       .map((t) => ({
         kind: "task",
         id: `task-${t.id}`,
