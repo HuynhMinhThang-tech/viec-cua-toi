@@ -1652,6 +1652,13 @@ function MonthAgendaCalendar({ mobile, agendaItems, onItemClick }) {
                 border: `1px solid ${isToday ? C.danger : C.line}`,
                 borderRadius: 10,
                 minHeight: mobile ? 50 : 72,
+                // minWidth: 0 là chỗ sửa quan trọng: mặc định grid item co theo nội dung dài nhất
+                // (min-content), nên 1 tên việc dài + whiteSpace:"nowrap" bên trong từng kéo giãn
+                // cả CỘT của lưới tháng (ô ngày phình to lè ra ngoài). Ép về 0 thì cột giữ đúng 1fr,
+                // và overflow/textOverflow ở nút bên trong mới có cơ hội cắt "..." như ý.
+                minWidth: 0,
+                maxWidth: "100%",
+                overflow: "hidden",
                 padding: mobile ? "4px 5px" : "6px 7px",
                 background: cellBg,
                 opacity: inMonth ? 1 : 0.4,
@@ -1723,6 +1730,7 @@ function DashboardContent({ mobile, stats, statusChartData, trendData, eventsTod
         <StatCard label="Hoàn thành hôm nay" value={stats.doneToday} color={C.done} mobile={mobile} />
         <StatCard label="Tỷ lệ hoàn thành" value={`${stats.rate}%`} color={C.ink} mobile={mobile} />
         <StatCard label="Thời gian hoàn thành TB" value={stats.avgMs != null ? formatDuration(stats.avgMs) : "—"} color={C.accent} mobile={mobile} small />
+        <StatCard label="Việc quá hạn" value={stats.overdue} color={stats.overdue ? C.danger : C.done} mobile={mobile} />
         <StatCard label="Lịch hôm nay" value={eventsToday} color={C.accent} mobile={mobile} />
         <StatCard label="Lịch tuần này" value={eventsThisWeek} color={C.amber} mobile={mobile} />
       </div>
@@ -2217,6 +2225,7 @@ function TaskCard({
   mobile,
   depth = 0,
   parentStatus = null,
+  highlighted = false,
   childrenByParent,
   expandedTasks,
   onToggleExpand,
@@ -2255,12 +2264,17 @@ function TaskCard({
   return (
     <div>
       <div
+        id={`task-card-${task.id}`}
         style={{
           background: C.card,
           border: `1px solid ${C.line}`,
           borderLeft: `3px solid ${STATUS[task.status].color}`,
           borderRadius: 12,
           padding: mobile ? "12px" : "14px 16px",
+          // Khi được nhảy tới từ mục "Lịch" bên Tổng quan: viền sáng accent + bóng đổ tạm thời để
+          // mắt bắt được ngay đúng thẻ, rồi App tự tắt sau ~2.5s (xem useEffect highlightedTaskId).
+          boxShadow: highlighted ? `0 0 0 3px ${C.fillAccent}` : "none",
+          transition: "box-shadow 0.3s ease",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
@@ -2548,6 +2562,7 @@ function TasksContent({
   onDueTimeChange,
   onAddTask,
   activeTasks,
+  highlightedTaskId,
   childrenByParent,
   expandedTasks,
   onToggleExpand,
@@ -2670,6 +2685,7 @@ function TasksContent({
               task={t}
               mobile={mobile}
               depth={0}
+              highlighted={t.id === highlightedTaskId}
               childrenByParent={childrenByParent}
               expandedTasks={expandedTasks}
               onToggleExpand={onToggleExpand}
@@ -4447,6 +4463,9 @@ export default function App() {
   const [taskDueTime, setTaskDueTime] = useState("");
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editDraft, setEditDraft] = useState({ title: "", dueDate: "", dueTime: "" });
+  // id việc đang được "nhảy tới" từ mục Lịch bên Tổng quan — chỉ dùng để cuộn + lóe sáng thẻ việc
+  // trong tab Công việc; không mở modal gì cả (xem openAgendaItem + useEffect liên quan bên dưới).
+  const [highlightedTaskId, setHighlightedTaskId] = useState(null);
   const [confirmDeleteTaskId, setConfirmDeleteTaskId] = useState(null); // việc đang chờ xác nhận xoá
   const [events, setEvents] = useState([]);
   const [eventDraft, setEventDraft] = useState(emptyEventForm);
@@ -4930,7 +4949,11 @@ export default function App() {
       .filter((t) => t.status === "done" && t.completedAtTs && t.startedAt)
       .map((t) => t.completedAtTs - new Date(t.startedAt).getTime());
     const avgMs = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
-    return { total, todo, doing, done, doneToday, rate, avgMs };
+    // StatCard thứ 10, thay cho "Việc tồn đọng > 2 ngày" đã bỏ: đếm theo HẠN công việc thật sự
+    // (due_date/due_time) thay vì số ngày trôi qua kể từ lúc tạo/bắt đầu như cơ chế cũ. Tính trên
+    // mọi việc chưa xong (cả việc cha lẫn con), không chỉ việc cha như lưới "Lịch" ở dưới.
+    const overdue = tasks.filter((t) => t.status !== "done" && t.dueDate && isPastDateTime(t.dueDate, t.dueTime)).length;
+    return { total, todo, doing, done, doneToday, rate, avgMs, overdue };
   }, [tasks]);
 
   // "Lịch" ở Tổng quan: gộp HẠN của công việc CHA đang chờ/đang làm (due_date/due_time) với lịch tự
@@ -4969,13 +4992,15 @@ export default function App() {
     });
   }, [tasks, events, eventTypes]);
 
-  // Bấm 1 mục trong "Lịch" ở Tổng quan: việc → mở việc đó bên tab Công việc; lịch → mở lịch đó bên tab Lịch.
+  // Bấm 1 mục trong "Lịch" ở Tổng quan: việc → CHUYỂN SANG tab Công việc và cuộn tới đúng thẻ việc đó
+  // (không mở modal sửa — xem useEffect highlightedTaskId bên dưới để biết phần cuộn + tắt highlight);
+  // lịch tự tạo → vẫn mở lịch đó để sửa bên tab Lịch như cũ.
   const openAgendaItem = (item) => {
     if (item.kind === "task") {
       const task = tasks.find((t) => t.id === item.refId);
       if (!task) return;
       setView("tasks");
-      openEditTask(task);
+      setHighlightedTaskId(task.id);
     } else {
       const ev = events.find((e) => e.id === item.refId);
       if (!ev) return;
@@ -4983,6 +5008,16 @@ export default function App() {
       openEditEvent(ev);
     }
   };
+
+  // Sau khi setView("tasks") + setHighlightedTaskId ở trên (cùng 1 lượt render), DOM của tab Công
+  // việc đã có thẻ #task-card-<id> — cuộn tới đó rồi tự tắt highlight sau ~2.5s.
+  useEffect(() => {
+    if (view !== "tasks" || !highlightedTaskId) return;
+    const el = document.getElementById(`task-card-${highlightedTaskId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timer = setTimeout(() => setHighlightedTaskId(null), 2500);
+    return () => clearTimeout(timer);
+  }, [view, highlightedTaskId]);
 
   const archiveGroups = useMemo(() => {
     const groups = {};
@@ -5065,6 +5100,7 @@ export default function App() {
           onDueTimeChange={setTaskDueTime}
           onAddTask={addTask}
           activeTasks={activeTopLevelTasks}
+          highlightedTaskId={highlightedTaskId}
           childrenByParent={childrenByParent}
           expandedTasks={expandedTasks}
           onToggleExpand={toggleExpand}
