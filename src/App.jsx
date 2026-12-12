@@ -273,8 +273,13 @@ function statusChangeBlock(allTasks, task, newStatus) {
   // đã bắt đầu thực hiện thì không quay lại "Chưa thực hiện"
   if (task.status === "doing" && newStatus === "todo") return { message: null };
   if (newStatus === "done") {
-    if (allTasks.some((t) => t.parentId === task.id && t.status !== "done")) {
-      return { message: "Cần hoàn thành tất cả công việc con trước khi hoàn thành công việc này." };
+    // Phải kiểm tra TOÀN BỘ hậu duệ (con, cháu, chắt... mọi cấp), không chỉ con trực tiếp — nếu không,
+    // một việc con có thể đã "Đã hoàn thành" từ khi nó CHƯA có việc con riêng, rồi sau đó bị thêm một
+    // việc cháu mới (nút "+" vẫn bấm được trên thẻ đã xong) mà việc cha/ông vẫn tưởng nhánh đã xong hết
+    // và cho phép hoàn thành — khiến việc cháu đó bị kẹt vô hình trong Lưu trữ.
+    const descendantIds = collectDescendantIds(allTasks, [task.id]);
+    if (allTasks.some((t) => descendantIds.has(t.id) && t.status !== "done")) {
+      return { message: "Cần hoàn thành tất cả công việc con (và việc con của việc con) trước khi hoàn thành công việc này." };
     }
     if (task.status === "todo") {
       return { message: 'Cần chuyển sang "Đang thực hiện" trước khi hoàn thành công việc này.' };
@@ -5456,7 +5461,10 @@ export default function App() {
         <nav aria-label="Điều hướng chính" style={{ flex: 1, padding: "16px 12px", display: "flex", flexDirection: "column", gap: 4, overflowY: "auto", overflowX: "hidden" }}>
           {navItems.map(({ key, label, Icon }) => {
             const isActive = view === key;
-            const count = key === "tasks" ? activeTasks.length : key === "archive" ? doneTasks.length : key === "calendar" ? upcomingEventCount : 0;
+            // Đếm theo activeTopLevelTasks (việc CHA đang chờ) chứ không phải activeTasks (gồm cả việc
+            // con) — số này phải khớp với số thẻ người dùng THẬT SỰ thấy khi bấm vào tab Công việc,
+            // nếu không sẽ gây hiểu lầm kiểu "badge báo có 1 việc mà vào tab lại trống trơn".
+            const count = key === "tasks" ? activeTopLevelTasks.length : key === "archive" ? doneTasks.length : key === "calendar" ? upcomingEventCount : 0;
             return (
               <button
                 key={key}
