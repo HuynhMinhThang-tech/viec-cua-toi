@@ -4943,23 +4943,53 @@ export default function App() {
   // chỉ tính việc CHA đã hoàn thành cho phần Lưu trữ — con hiển thị lồng bên trong, không tách riêng
   const doneTasks = useMemo(() => tasks.filter((t) => t.status === "done" && !t.parentId), [tasks]);
 
+  // Tra cứu nhanh việc theo id — dùng để truy ngược lên việc GỐC (ông tổ cao nhất, không có parentId)
+  // của 1 việc bất kỳ.
+  const taskById = useMemo(() => {
+    const map = {};
+    tasks.forEach((t) => {
+      map[t.id] = t;
+    });
+    return map;
+  }, [tasks]);
+
+  // 1 việc được coi là "kẹt vô hình trong Lưu trữ" nếu việc GỐC (ông tổ cao nhất) của nó đã "Đã hoàn
+  // thành" trong khi bản thân việc này thì chưa — tức cả nhánh đã bị đẩy vào Lưu trữ, việc này chỉ còn
+  // hiện dưới dạng StatusPill không thao tác được trong ArchiveChildList, không còn ở tab Công việc nữa
+  // (đây là hệ quả còn sót lại của lỗi đã sửa ở statusChangeBlock — dữ liệu cũ tạo ra từ trước khi fix).
+  // KPI ở Tổng quan không nên đếm việc "ma" kiểu này, nếu không số liệu sẽ không khớp với những gì người
+  // dùng thực sự thấy được, dù badge sidebar/tab Công việc đã đúng rồi.
+  const isStuckInArchive = (task) => {
+    let cur = task;
+    const seen = new Set();
+    while (cur && cur.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = taskById[cur.parentId];
+    }
+    return !!cur && cur.id !== task.id && cur.status === "done";
+  };
+
   const stats = useMemo(() => {
-    const total = tasks.length;
-    const todo = tasks.filter((t) => t.status === "todo").length;
-    const doing = tasks.filter((t) => t.status === "doing").length;
-    const done = tasks.filter((t) => t.status === "done").length;
-    const doneToday = tasks.filter((t) => t.status === "done" && t.completedAt === todayISO()).length;
+    // Loại bỏ những việc đang kẹt vô hình trong 1 nhánh đã lưu trữ (xem isStuckInArchive ở trên) trước
+    // khi tính toàn bộ KPI — để các con số ở Tổng quan chỉ phản ánh đúng những việc còn thấy/thao tác
+    // được (tab Công việc + việc cha trong Lưu trữ), không đếm nhầm việc mồ côi còn sót từ dữ liệu cũ.
+    const reachable = tasks.filter((t) => !isStuckInArchive(t));
+    const total = reachable.length;
+    const todo = reachable.filter((t) => t.status === "todo").length;
+    const doing = reachable.filter((t) => t.status === "doing").length;
+    const done = reachable.filter((t) => t.status === "done").length;
+    const doneToday = reachable.filter((t) => t.status === "done" && t.completedAt === todayISO()).length;
     const rate = total ? Math.round((done / total) * 100) : 0;
-    const durations = tasks
+    const durations = reachable
       .filter((t) => t.status === "done" && t.completedAtTs && t.startedAt)
       .map((t) => t.completedAtTs - new Date(t.startedAt).getTime());
     const avgMs = durations.length ? durations.reduce((a, b) => a + b, 0) / durations.length : null;
     // StatCard thứ 10, thay cho "Việc tồn đọng > 2 ngày" đã bỏ: đếm theo HẠN công việc thật sự
     // (due_date/due_time) thay vì số ngày trôi qua kể từ lúc tạo/bắt đầu như cơ chế cũ. Tính trên
     // mọi việc chưa xong (cả việc cha lẫn con), không chỉ việc cha như lưới "Lịch" ở dưới.
-    const overdue = tasks.filter((t) => t.status !== "done" && t.dueDate && isPastDateTime(t.dueDate, t.dueTime)).length;
+    const overdue = reachable.filter((t) => t.status !== "done" && t.dueDate && isPastDateTime(t.dueDate, t.dueTime)).length;
     return { total, todo, doing, done, doneToday, rate, avgMs, overdue };
-  }, [tasks]);
+  }, [tasks, taskById]);
 
   // "Lịch" ở Tổng quan: gộp HẠN của công việc CHA đang chờ/đang làm (due_date/due_time) với lịch tự
   // tạo (bảng calendar_events), sắp theo ngày giờ tăng dần. Việc CON cố tình bỏ qua ở đây — có thể rất
