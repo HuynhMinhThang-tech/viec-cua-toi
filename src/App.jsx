@@ -999,7 +999,7 @@ function DeviceToggle({ device, onChange, compact }) {
 }
 
 /* simple description-only field used at task creation (no file — that only happens at completion) */
-function EditTaskModal({ task, draft, onChange, onCancel, onConfirm }) {
+function EditTaskModal({ task, draft, onChange, onCancel, onConfirm, mobile }) {
   if (!task) return null;
   const set = (patch) => onChange({ ...draft, ...patch });
   const canConfirm = draft.title.trim().length > 0;
@@ -1079,19 +1079,33 @@ function EditTaskModal({ task, draft, onChange, onCancel, onConfirm }) {
           />
         </div>
 
-        {/* flexWrap + minWidth cho mỗi cột: input ngày/giờ gốc của trình duyệt có bề ngang tối thiểu
-            riêng, nếu modal hẹp (trên điện thoại) mà ép cứng "flex: 1" không cho co dưới mức đó thì 2
-            ô sẽ đè/tràn lên nhau. Đủ chỗ thì vẫn nằm chung 1 hàng, hẹp quá thì tự xuống dòng. */}
-        <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10 }}>
-          <div style={{ flex: "1 1 150px", minWidth: 150 }}>
-            <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Ngày hạn</label>
-            <input type="date" value={draft.dueDate} onChange={(e) => set({ dueDate: e.target.value })} style={inputStyle} />
+        {/* Trên app (mobile): flexWrap + minWidth cho mỗi cột — input ngày/giờ gốc của trình duyệt có
+            bề ngang tối thiểu riêng, modal hẹp mà ép cứng "flex: 1" không cho co dưới mức đó thì 2 ô sẽ
+            đè/tràn lên nhau; đủ chỗ thì vẫn nằm chung 1 hàng, hẹp quá thì tự xuống dòng. Trên web GIỮ
+            NGUYÊN bố cục gốc ("flex: 1" cứng, không wrap) — không đổi gì ở web. */}
+        {mobile ? (
+          <div style={{ marginBottom: 14, display: "flex", flexWrap: "wrap", gap: 10 }}>
+            <div style={{ flex: "1 1 150px", minWidth: 150 }}>
+              <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Ngày hạn</label>
+              <input type="date" value={draft.dueDate} onChange={(e) => set({ dueDate: e.target.value })} style={inputStyle} />
+            </div>
+            <div style={{ flex: "1 1 150px", minWidth: 150 }}>
+              <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Giờ hạn (không bắt buộc)</label>
+              <input type="time" value={draft.dueTime} onChange={(e) => set({ dueTime: e.target.value })} style={inputStyle} />
+            </div>
           </div>
-          <div style={{ flex: "1 1 150px", minWidth: 150 }}>
-            <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Giờ hạn (không bắt buộc)</label>
-            <input type="time" value={draft.dueTime} onChange={(e) => set({ dueTime: e.target.value })} style={inputStyle} />
+        ) : (
+          <div style={{ marginBottom: 14, display: "flex", gap: 10 }}>
+            <div style={{ flex: 1 }}>
+              <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Ngày hạn</label>
+              <input type="date" value={draft.dueDate} onChange={(e) => set({ dueDate: e.target.value })} style={inputStyle} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label style={{ fontFamily: FONT_SANS, fontSize: 12, fontWeight: 600, color: C.ink }}>Giờ hạn (không bắt buộc)</label>
+              <input type="time" value={draft.dueTime} onChange={(e) => set({ dueTime: e.target.value })} style={inputStyle} />
+            </div>
           </div>
-        </div>
+        )}
         <p style={{ fontFamily: FONT_SANS, fontSize: 10.5, color: C.inkFaint, margin: "-8px 0 14px" }}>
           Để trống ngày hạn = hết hạn trong ngày tạo công việc.
         </p>
@@ -2608,11 +2622,87 @@ function TasksContent({
   };
   return (
     <div>
-      {/* Thanh thêm việc: hàng trên là tên việc (chiếm hết chiều ngang cột trái), hàng dưới là hạn
-          ngày + hạn giờ nằm cùng hàng. Nút "Thêm" nằm riêng bên phải, cao bằng cả 2 hàng đó (stretch
-          theo chiều cao của cột trái) thay vì chen chung 1 hàng dễ bị vỡ dòng lộn xộn như trước. */}
-      <div style={{ marginBottom: mobile ? 16 : 20, display: "flex", gap: 8, alignItems: "stretch" }}>
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+      {/* Thanh thêm việc: trên app (mobile) xếp 2 hàng — tên việc ở trên, Hạn+Giờ cùng 1 hàng bên
+          dưới, nút "Thêm" tách riêng bên phải cao bằng cả 2 hàng. Trên web (desktop) GIỮ NGUYÊN bố cục
+          gốc: tên việc + Hạn + Giờ + nút Thêm chung 1 hàng flex-wrap — không đổi gì ở web. */}
+      {mobile ? (
+        <div style={{ marginBottom: 16, display: "flex", gap: 8, alignItems: "stretch" }}>
+          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            <textarea
+              value={input}
+              onChange={(e) => onInputChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  onAddTask();
+                }
+              }}
+              placeholder="Nhập công việc mới..."
+              rows={1}
+              style={{
+                width: "100%",
+                border: `1px solid ${C.line}`,
+                borderRadius: 8,
+                padding: "10px 12px",
+                fontFamily: FONT_SANS,
+                fontSize: 13,
+                color: C.ink,
+                outline: "none",
+                background: C.card,
+                resize: "vertical",
+                minHeight: 38,
+                boxSizing: "border-box",
+                whiteSpace: "pre-wrap",
+              }}
+            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 5, flex: "1 1 120px", minWidth: 0 }}>
+                <span style={inlineLabelStyle}>Hạn</span>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => onDueDateChange(e.target.value)}
+                  title="Hạn — ngày (để trống = hôm nay)"
+                  style={{ ...dateTimeInputStyle, flex: 1, minWidth: 0, width: "auto" }}
+                />
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 5, flex: "1 1 90px", minWidth: 0 }}>
+                <span style={inlineLabelStyle}>Giờ</span>
+                <input
+                  type="time"
+                  value={dueTime}
+                  onChange={(e) => onDueTimeChange(e.target.value)}
+                  title="Giờ hạn (không bắt buộc)"
+                  style={{ ...dateTimeInputStyle, flex: 1, minWidth: 0, width: "auto" }}
+                />
+              </div>
+            </div>
+          </div>
+          <button className="btn-primary"
+            onClick={onAddTask}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              border: "none",
+              borderRadius: 8,
+              padding: "0 16px",
+              background: C.fillAccent,
+              color: "#FFFFFF",
+              fontFamily: FONT_SANS,
+              fontWeight: 600,
+              fontSize: 12,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={18} strokeWidth={2.5} />
+          </button>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 20, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <textarea
             value={input}
             onChange={(e) => onInputChange(e.target.value)}
@@ -2625,68 +2715,65 @@ function TasksContent({
             placeholder="Nhập công việc mới..."
             rows={1}
             style={{
-              width: "100%",
+              flex: "1 1 150px",
+              minWidth: 0,
               border: `1px solid ${C.line}`,
               borderRadius: 8,
-              padding: mobile ? "10px 12px" : "11px 14px",
+              padding: "11px 14px",
               fontFamily: FONT_SANS,
-              fontSize: mobile ? 13 : 14,
+              fontSize: 14,
               color: C.ink,
               outline: "none",
               background: C.card,
               resize: "vertical",
-              minHeight: mobile ? 38 : 42,
+              minHeight: 42,
               boxSizing: "border-box",
               whiteSpace: "pre-wrap",
             }}
           />
-          <div style={{ display: "flex", gap: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, flex: "1 1 120px", minWidth: 0 }}>
-              <span style={inlineLabelStyle}>Hạn</span>
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(e) => onDueDateChange(e.target.value)}
-                title="Hạn — ngày (để trống = hôm nay)"
-                style={{ ...dateTimeInputStyle, flex: 1, minWidth: 0, width: "auto" }}
-              />
-            </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 5, flex: "1 1 90px", minWidth: 0 }}>
-              <span style={inlineLabelStyle}>Giờ</span>
-              <input
-                type="time"
-                value={dueTime}
-                onChange={(e) => onDueTimeChange(e.target.value)}
-                title="Giờ hạn (không bắt buộc)"
-                style={{ ...dateTimeInputStyle, flex: 1, minWidth: 0, width: "auto" }}
-              />
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+            <span style={inlineLabelStyle}>Hạn</span>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => onDueDateChange(e.target.value)}
+              title="Hạn — ngày (để trống = hôm nay)"
+              style={{ ...dateTimeInputStyle, width: 132 }}
+            />
           </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+            <span style={inlineLabelStyle}>Giờ</span>
+            <input
+              type="time"
+              value={dueTime}
+              onChange={(e) => onDueTimeChange(e.target.value)}
+              title="Giờ hạn (không bắt buộc)"
+              style={{ ...dateTimeInputStyle, width: 96 }}
+            />
+          </div>
+          <button className="btn-primary"
+            onClick={onAddTask}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              border: "none",
+              borderRadius: 8,
+              padding: "11px 18px",
+              background: C.fillAccent,
+              color: "#FFFFFF",
+              fontFamily: FONT_SANS,
+              fontWeight: 600,
+              fontSize: 13.5,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={15} strokeWidth={2.5} />
+            Thêm
+          </button>
         </div>
-        <button className="btn-primary"
-          onClick={onAddTask}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 4,
-            border: "none",
-            borderRadius: 8,
-            padding: mobile ? "0 16px" : "0 22px",
-            background: C.fillAccent,
-            color: "#FFFFFF",
-            fontFamily: FONT_SANS,
-            fontWeight: 600,
-            fontSize: mobile ? 12 : 13.5,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          <Plus size={18} strokeWidth={2.5} />
-          {!mobile && "Thêm"}
-        </button>
-      </div>
+      )}
 
       {activeTasks.length === 0 ? (
         <EmptyState text="Chưa có công việc nào đang chờ. Thêm việc đầu tiên của bạn ở trên." />
@@ -5221,6 +5308,7 @@ export default function App() {
       onChange={setEditDraft}
       onCancel={() => setEditingTaskId(null)}
       onConfirm={confirmEditTask}
+      mobile={mobile}
     />
   ) : editingEvent ? (
     <EditEventModal
